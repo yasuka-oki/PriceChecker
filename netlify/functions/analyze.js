@@ -4,7 +4,7 @@
  * Google Gemini API に安全に中継・解析します。APIキーはクライアントに一切露出しません。
  */
 
-const DEFAULT_MODEL = "gemini-2.0-flash";
+const DEFAULT_MODEL = "gemini-3.8-flash";
 
 exports.handler = async (event, context) => {
   // CORSヘッダー

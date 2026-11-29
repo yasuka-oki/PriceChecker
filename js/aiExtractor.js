@@ -4,10 +4,15 @@
  * - セキュリティ配慮: APIキーはブラウザに持たせず、サーバーエンドポイント (/api/analyze) を経由します。
  */
 
-export const DEFAULT_GEMINI_MODEL = "gemini-2.0-flash";
+export const DEFAULT_GEMINI_MODEL = "gemini-3.8-flash";
 
 export function getGeminiModel() {
-  return localStorage.getItem("pc_gemini_model")?.trim() || DEFAULT_GEMINI_MODEL;
+  const saved = localStorage.getItem("pc_gemini_model")?.trim();
+  if (saved === "gemini-2.0-flash" || saved === "gemini-1.5-flash") {
+    localStorage.setItem("pc_gemini_model", DEFAULT_GEMINI_MODEL);
+    return DEFAULT_GEMINI_MODEL;
+  }
+  return saved || DEFAULT_GEMINI_MODEL;
 }
 
 export function setGeminiModel(modelName) {
