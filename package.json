@@ -1,0 +1,12 @@
+{
+  "name": "price-checker",
+  "version": "1.0.0",
+  "description": "レシート・チラシAI価格比較・データ登録Webアプリ",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC"
+}

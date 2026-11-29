@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PriceChecker | レシート・チラシAI価格比較</title>
+  <meta name="description" content="レシートやチラシ画像をアップロードし、AI解析で自動抽出した全商品をリストで確認・手動修正してSupabaseに保存するWebアプリ">
+
+  <!-- Fonts & Icons -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+  <!-- Main Stylesheet (Emerald & Warm Terracotta Earth Theme) -->
+  <link rel="stylesheet" href="css/style.css">
+
+  <!-- Supabase JS Client CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+
+  <!-- Header -->
+  <header class="header">
+    <div class="header-container">
+      <a href="#" class="logo-group">
+        <div class="logo-icon"><i class="fas fa-receipt"></i></div>
+        <span class="logo-text">PriceChecker</span>
+        <span class="logo-badge">データ登録</span>
+      </a>
+
+      <div class="header-status">
+        <div id="supabase-status-badge" class="badge-connected" style="background:var(--bg-card); border:1px solid var(--card-border); color:var(--text-muted);">
+          <span id="supabase-status-dot" class="badge-dot" style="background:#f59e0b;"></span>
+          <span id="supabase-status-text">Supabase 確認中...</span>
+        </div>
+        <button id="open-settings-btn" class="btn btn-secondary btn-sm" title="設定">
+          <i class="fas fa-cog"></i> <span>設定</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content Area -->
+  <main class="main-content">
+
+    <div class="hero">
+      <h1>AI レシート・チラシ データ登録</h1>
+      <p>レシートやチラシ画像をアップロードすると、AIが商品と価格をすべて自動抽出。フォームで確認・手動修正してSupabaseへ登録できます。</p>
+    </div>
+
+    <!-- Document Type Switcher Tabs -->
+    <div class="type-tab-container">
+      <button id="tab-receipt" class="tab-btn active">
+        <i class="fas fa-receipt"></i> <span>レシート登録</span>
+      </button>
+      <button id="tab-flyer" class="tab-btn">
+        <i class="fas fa-newspaper"></i> <span>チラシ特売登録</span>
+      </button>
+    </div>
+
+    <!-- Split Workflow: Left Upload/Preview, Right Editable Draft Form -->
+    <div class="workflow-grid">
+
+      <!-- LEFT: Image Upload & Preview Panel -->
+      <section class="panel-card">
+        <div class="panel-header">
+          <div class="panel-title" id="upload-panel-title">
+            <i class="fas fa-cloud-upload-alt"></i>
+            <span>1. 画像のアップロード</span>
+          </div>
+        </div>
+
+        <!-- Hidden input for file -->
+        <input type="file" id="file-input" accept="image/*" class="hidden">
+
+        <!-- Drag & Drop Zone -->
+        <div id="dropzone" class="dropzone">
+          <div class="dropzone-icon"><i class="fas fa-file-invoice"></i></div>
+          <div class="dropzone-text">ここに画像をドラッグ＆ドロップ</div>
+          <div class="dropzone-subtext">またはクリックしてファイルを選択 (JPG, PNG)</div>
+        </div>
+
+        <!-- Preview Container with Action Bar -->
+        <div id="preview-wrapper" class="preview-wrapper hidden">
+          <div class="preview-container">
+            <img id="image-preview" src="" alt="プレビュー">
+          </div>
+          <div class="preview-action-bar">
+            <div class="image-file-info">
+              <i class="far fa-image"></i>
+              <span id="preview-file-name">receipt.jpg</span>
+            </div>
+            <button type="button" id="remove-image-btn" class="btn btn-danger-outline btn-sm">
+              <i class="fas fa-trash-alt"></i> <span>画像を削除（やり直す）</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- AI Extraction Status Indicator -->
+        <div id="ai-status" class="ai-status-indicator hidden"></div>
+
+        <!-- Recent Saved History -->
+        <div class="history-section">
+          <h4 style="font-size: 0.88rem; font-weight:700; color:var(--text-muted); margin-bottom:0.75rem;">
+            <i class="fas fa-history" style="color:var(--warm-orange);"></i> 最近保存されたデータ
+          </h4>
+          <div id="recent-history-list"></div>
+        </div>
+      </section>
+
+      <!-- RIGHT: Editable Draft Form Panel -->
+      <section class="panel-card">
+        <div class="panel-header">
+          <div class="panel-title" id="form-panel-title">
+            <i class="fas fa-edit"></i>
+            <span>2. 下書き確認・手動修正 (<span id="doc-label-text">レシート</span>)</span>
+          </div>
+          <div style="display:flex; gap:0.5rem;">
+            <button type="button" id="clear-all-rows-btn" class="btn btn-secondary btn-sm" title="全行をクリア">
+              <i class="fas fa-eraser"></i> クリア
+            </button>
+            <button type="button" id="add-row-btn" class="btn btn-secondary btn-sm">
+              <i class="fas fa-plus"></i> 行を追加
+            </button>
+          </div>
+        </div>
+
+        <form id="draft-entry-form">
+          <!-- Common Field: Shop Name -->
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label" for="input-shop-name">店舗名 <span style="color:var(--danger)">*</span></label>
+              <input type="text" id="input-shop-name" class="form-control" placeholder="例: ライフ 渋谷東店" required>
+            </div>
+
+            <!-- Receipt Specific: Purchase Date -->
+            <div id="receipt-specific-fields" class="form-group">
+              <label class="form-label" for="input-purchased-at">購入日時</label>
+              <input type="datetime-local" id="input-purchased-at" class="form-control">
+            </div>
+          </div>
+
+          <!-- Flyer Specific: Title & Valid Range -->
+          <div id="flyer-specific-fields" class="hidden">
+            <div class="form-group">
+              <label class="form-label" for="input-flyer-title">チラシタイトル</label>
+              <input type="text" id="input-flyer-title" class="form-control" placeholder="例: 週末限定特売セール">
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label class="form-label" for="input-valid-from">セール開始日</label>
+                <input type="date" id="input-valid-from" class="form-control">
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="input-valid-to">セール終了日</label>
+                <input type="date" id="input-valid-to" class="form-control">
+              </div>
+            </div>
+          </div>
+
+          <!-- Details Table -->
+          <div class="details-box">
+            <div class="details-box-header">
+              <span style="font-size:0.88rem; font-weight:700; color:var(--text-muted);">
+                抽出・登録商品一覧 <span id="items-count-badge" class="badge-count">0</span>
+              </span>
+            </div>
+
+            <div id="detail-row-header" class="detail-row detail-row-header">
+              <!-- Dynamically rendered -->
+            </div>
+
+            <div id="detail-rows-container">
+              <!-- Dynamic item rows inserted here -->
+            </div>
+          </div>
+
+          <!-- Calculated Total (for receipts) -->
+          <div id="receipt-total-box" class="total-bar">
+            <span class="total-label">合計金額 (自動計算):</span>
+            <span id="calculated-total-display" class="total-val">¥0</span>
+          </div>
+
+          <div style="margin-top: 1.5rem;">
+            <button type="submit" id="save-submit-btn" class="btn btn-primary btn-block" style="padding:0.85rem; font-size:1.05rem;">
+              <i class="fas fa-cloud-upload-alt"></i> Supabaseに保存する
+            </button>
+          </div>
+        </form>
+      </section>
+
+    </div>
+
+  </main>
+
+  <!-- Settings Modal (Environment & Model Configuration) -->
+  <div id="settings-modal" class="hidden" style="position:fixed; top:0; left:0; right:0; bottom:0; background:rgba(28,25,23,0.55); backdrop-filter:blur(4px); z-index:200; display:flex; align-items:center; justify-content:center; padding:1rem;">
+    <div style="background:#ffffff; border:1px solid var(--card-border); border-radius:var(--radius-lg); width:100%; max-width:500px; padding:1.75rem; box-shadow:var(--shadow-lg);">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1.25rem;">
+        <h3 style="font-weight:700; color:var(--text-main); margin:0;"><i class="fas fa-cog" style="color:var(--warm-orange);"></i> システム設定</h3>
+        <button id="settings-modal-close" style="background:none; border:none; color:var(--text-muted); font-size:1.5rem; cursor:pointer;">&times;</button>
+      </div>
+
+      <div style="background:var(--bg-card); border:1px solid var(--card-border); border-radius:8px; padding:0.85rem; margin-bottom:1.25rem; font-size:0.85rem; color:var(--text-muted); line-height:1.5;">
+        <div style="font-weight:600; color:var(--text-main); margin-bottom:0.25rem;"><i class="fas fa-shield-alt" style="color:var(--primary);"></i> セキュリティ保護</div>
+        Gemini APIキーはブラウザ上には保持せず、サーバー側の <code>.env</code> ファイルまたはNetlify環境変数から安全に読み込まれます。
+      </div>
+
+      <form id="settings-form">
+        <div class="form-group">
+          <label class="form-label" for="gemini-model-name">使用Geminiモデル名</label>
+          <input type="text" id="gemini-model-name" class="form-control" placeholder="gemini-2.0-flash" value="gemini-2.0-flash">
+          <span style="font-size:0.75rem; color:var(--text-muted); margin-top:0.25rem;">推奨: <code>gemini-2.0-flash</code> または <code>gemini-1.5-flash</code></span>
+        </div>
+
+        <div style="margin-top:1.25rem; padding-top:1rem; border-top:1px solid var(--card-border);">
+          <div style="font-size:0.88rem; font-weight:600; color:var(--text-main); margin-bottom:0.75rem;">
+            <i class="fas fa-database" style="color:var(--primary);"></i> Supabase 接続先（任意設定）
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="setting-supabase-url">Supabase URL</label>
+            <input type="text" id="setting-supabase-url" class="form-control" placeholder="http://127.0.0.1:54321 または https://xxx.supabase.co">
+          </div>
+          <div class="form-group" style="margin-top:0.75rem;">
+            <label class="form-label" for="setting-supabase-key">Supabase Anon Key</label>
+            <input type="password" id="setting-supabase-key" class="form-control" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...">
+          </div>
+          <span style="font-size:0.75rem; color:var(--text-muted);">※空欄の場合は <code>js/config.js</code> のデフォルト値を使用します。</span>
+        </div>
+
+        <div style="margin-top:1.5rem; text-align:right; display:flex; justify-content:flex-end; gap:0.5rem;">
+          <button type="button" id="reset-settings-btn" class="btn btn-secondary">リセット</button>
+          <button type="submit" class="btn btn-primary">設定を保存</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast Notification Container -->
+  <div id="toast-container" class="toast-container"></div>
+
+  <!-- Application Script -->
+  <script type="module" src="js/uploadApp.js"></script>
+</body>
+</html>
