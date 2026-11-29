@@ -1,13 +1,15 @@
 /**
  * Netlify Function: /api/analyze
  * クライアントから受け取った画像データを、サーバーサイドの環境変数 GEMINI_API_KEY を使用して
- * Google Gemini API に安全に中継・解析します。APIキーはクライアントに一切露出しません。
+ * Google Gemini API に安全に中継・解析します。
+ * 
+ * 堅牢性: 指定モデルが混雑(503)やエラーになった場合、安定している高速モデル(gemini-3.5-flash)へ自動フォールバックします。
  */
 
-const DEFAULT_MODEL = "gemini-3.8-flash";
+const PRIMARY_MODEL = process.env.GEMINI_MODEL || "gemini-3.5-flash";
+const FALLBACK_MODELS = ["gemini-3.5-flash", "gemini-3.8-flash", "gemini-3.7-flash"];
 
 exports.handler = async (event, context) => {
-  // CORSヘッダー
   const headers = {
     "Access-Control-Allow-Origin": "*",
     "Access-Control-Allow-Headers": "Content-Type",
@@ -27,7 +29,6 @@ exports.handler = async (event, context) => {
     };
   }
 
-  // 1. 環境変数の確認
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey || !apiKey.trim()) {
     return {
@@ -35,7 +36,7 @@ exports.handler = async (event, context) => {
       headers,
       body: JSON.stringify({
         error: "GEMINI_API_KEY_MISSING",
-        message: "Gemini APIキーが設定されていません。.envファイル（またはNetlify環境変数）に GEMINI_API_KEY を設定してください。"
+        message: "Gemini APIキーが設定されていません。.envファイルに GEMINI_API_KEY を設定してください。"
       })
     };
   }
@@ -52,8 +53,9 @@ exports.handler = async (event, context) => {
       };
     }
 
-    const selectedModel = model || process.env.GEMINI_MODEL || DEFAULT_MODEL;
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${selectedModel}:generateContent?key=${apiKey}`;
+    const requestedModel = model || PRIMARY_MODEL;
+    // 試行するモデル順（リクエストされたモデル ➔ フォールバック候補）
+    const candidateModels = [requestedModel, ...FALLBACK_MODELS.filter(m => m !== requestedModel)];
 
     const promptText = `この画像は${docType === 'receipt' ? 'レシート' : '店舗の特売チラシ'}です。
 画像から以下の情報を抽出し、必ず純粋なJSONオブジェクトのみで返してください。Markdownの\`\`\`json等の記号は含めないでください。
@@ -86,55 +88,74 @@ exports.handler = async (event, context) => {
       }
     };
 
-    console.log(`[Gemini API] 解析リクエスト送信: model=${selectedModel}, docType=${docType}`);
+    let lastError = null;
 
-    const response = await fetch(endpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(geminiPayload)
-    });
+    for (const activeModel of candidateModels) {
+      try {
+        console.log(`[Gemini API] 解析リクエスト送信中: model=${activeModel}`);
+        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${activeModel}:generateContent?key=${apiKey}`;
 
-    if (!response.ok) {
-      const errText = await response.text();
-      console.error(`[Gemini API エラー] status=${response.status}:`, errText);
-      return {
-        statusCode: response.status,
-        headers,
-        body: JSON.stringify({
-          error: "GEMINI_API_ERROR",
-          message: `Gemini API呼び出しエラー (${response.status}): ${errText}`
-        })
-      };
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 25000); // 各モデル25秒でタイムアウト
+
+        const response = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(geminiPayload),
+          signal: controller.signal
+        });
+
+        clearTimeout(timeoutId);
+
+        if (!response.ok) {
+          const errText = await response.text();
+          console.warn(`[Gemini API 混雑/エラー] model=${activeModel}, status=${response.status}:`, errText.slice(0, 150));
+          lastError = new Error(`Model ${activeModel} error (${response.status}): ${errText}`);
+          continue; // 次の候補モデルへ
+        }
+
+        const result = await response.json();
+        const candidate = result.candidates?.[0];
+        const textOutput = candidate?.content?.parts?.[0]?.text;
+
+        if (!textOutput) {
+          console.warn(`[Gemini API] 空の応答: model=${activeModel}`);
+          continue;
+        }
+
+        let parsedData;
+        try {
+          parsedData = JSON.parse(textOutput);
+        } catch (e) {
+          const cleaned = textOutput.replace(/```json/g, '').replace(/```/g, '').trim();
+          parsedData = JSON.parse(cleaned);
+        }
+
+        console.log(`✔ [Gemini API] 解析成功！ model=${activeModel}`);
+
+        return {
+          statusCode: 200,
+          headers,
+          body: JSON.stringify({
+            success: true,
+            data: parsedData,
+            model: activeModel
+          })
+        };
+
+      } catch (err) {
+        console.warn(`[Gemini API 試行失敗] model=${activeModel}:`, err.message);
+        lastError = err;
+      }
     }
 
-    const result = await response.json();
-    const candidate = result.candidates?.[0];
-    const textOutput = candidate?.content?.parts?.[0]?.text;
-
-    if (!textOutput) {
-      return {
-        statusCode: 502,
-        headers,
-        body: JSON.stringify({ error: "AIから有効なテキスト応答が得られませんでした。" })
-      };
-    }
-
-    let parsedData;
-    try {
-      parsedData = JSON.parse(textOutput);
-    } catch (e) {
-      // 万が一Markdown記法が付いていた場合のフォールバック
-      const cleaned = textOutput.replace(/```json/g, '').replace(/```/g, '').trim();
-      parsedData = JSON.parse(cleaned);
-    }
-
+    // 全てのモデルで失敗した場合
     return {
-      statusCode: 200,
+      statusCode: 503,
       headers,
       body: JSON.stringify({
-        success: true,
-        data: parsedData,
-        model: selectedModel
+        error: "GEMINI_UNAVAILABLE",
+        message: `Gemini APIサーバーが一時的に混雑しています。少し待ってから再度お試しください。（詳細: ${lastError?.message || 'Timeout'}）`
       })
     };
 

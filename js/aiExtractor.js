@@ -4,7 +4,7 @@
  * - セキュリティ配慮: APIキーはブラウザに持たせず、サーバーエンドポイント (/api/analyze) を経由します。
  */
 
-export const DEFAULT_GEMINI_MODEL = "gemini-3.8-flash";
+export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash";
 
 export function getGeminiModel() {
   const saved = localStorage.getItem("pc_gemini_model")?.trim();
@@ -137,7 +137,7 @@ export async function analyzeImageWithAI(file, docType = 'receipt', onRetry = nu
   };
 
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 60000); // 60秒タイムアウト
+  const timeoutId = setTimeout(() => controller.abort(), 70000); // 70秒タイムアウト
 
   try {
     console.log("[AI解析] サーバーAPIへリクエスト送信中 (/api/analyze)...");
