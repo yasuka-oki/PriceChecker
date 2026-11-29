@@ -3,17 +3,20 @@
  */
 import { analyzeImageWithAI, fileToBase64, getGeminiModel, setGeminiModel, DEFAULT_GEMINI_MODEL } from './aiExtractor.js';
 import { initSupabase, saveReceipt, saveFlyer, fetchRecentPosts } from './supabaseClient.js';
-import { getSupabaseUrl, getSupabaseKey, saveSupabaseConfig, resetSupabaseConfig } from './config.js';
+import { getSupabaseUrl, getSupabaseKey, saveSupabaseConfig, resetSupabaseConfig, fetchServerConfig } from './config.js';
 
 let currentDocType = 'receipt'; // 'receipt' または 'flyer'
 let currentUploadedImageBase64 = null;
 let currentItems = [];
 
-document.addEventListener('DOMContentLoaded', () => {
-  // 1. Supabaseクライアントの初期化
+document.addEventListener('DOMContentLoaded', async () => {
+  // 1. サーバーAPIから.envのSupabase設定をロード
+  await fetchServerConfig();
+
+  // 2. Supabaseクライアントの初期化
   initSupabase();
 
-  // 2. イベントハンドラーの登録
+  // 3. イベントハンドラーの登録
   setupTypeTabs();
   setupDropzone();
   setupFormControls();

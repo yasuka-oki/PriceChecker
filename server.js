@@ -1,7 +1,7 @@
 /**
  * ローカル開発用簡易HTTPサーバー
  * - 静的ファイル (index.html, css, js) の配信
- * - Netlify Function (/api/analyze) のエミュレーション
+ * - Netlify Function (/api/analyze, /api/config) のエミュレーション
  * - .env の自動読み込み
  *
  * 実行コマンド: node server.js または npm start
@@ -35,7 +35,7 @@ function loadEnv() {
       if (idx !== -1) {
         const key = trimmed.slice(0, idx).trim();
         const val = trimmed.slice(idx + 1).trim().replace(/^["']|["']$/g, '');
-        if (key && !process.env[key]) {
+        if (key) {
           process.env[key] = val;
         }
       }
@@ -50,6 +50,7 @@ loadEnv();
 
 // Netlify Function ハンドラーを読み込み
 const analyzeHandler = require('./netlify/functions/analyze').handler;
+const configHandler = require('./netlify/functions/config').handler;
 
 const PORT = process.env.PORT || 3000;
 
@@ -80,6 +81,24 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host}`);
   const pathname = url.pathname;
 
+  // Netlify Function: /api/config または /.netlify/functions/config
+  if (pathname === '/api/config' || pathname === '/.netlify/functions/config') {
+    try {
+      const event = {
+        httpMethod: req.method,
+        headers: req.headers
+      };
+      const result = await configHandler(event, {});
+      res.writeHead(result.statusCode || 200, result.headers || { 'Content-Type': 'application/json' });
+      res.end(result.body || '');
+    } catch (err) {
+      console.error('Server error invoking config function:', err);
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: err.message }));
+    }
+    return;
+  }
+
   // Netlify Function: /api/analyze または /.netlify/functions/analyze
   if (pathname === '/api/analyze' || pathname === '/.netlify/functions/analyze') {
     let body = '';
@@ -95,7 +114,7 @@ const server = http.createServer(async (req, res) => {
         res.writeHead(result.statusCode || 200, result.headers || { 'Content-Type': 'application/json' });
         res.end(result.body || '');
       } catch (err) {
-        console.error('Server error invoking function:', err);
+        console.error('Server error invoking analyze function:', err);
         res.writeHead(500, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: err.message }));
       }
@@ -124,6 +143,6 @@ server.listen(PORT, () => {
   console.log(`=======================================================`);
   console.log(`🚀 PriceChecker ローカル開発サーバーが起動しました`);
   console.log(`👉 http://localhost:${PORT}`);
-  console.log(`🔐 APIキー保護: Gemini APIキーはサーバーサイドで安全に管理されます`);
+  console.log(`🔐 Supabase設定とGemini APIキーを .env から安全にロードしました`);
   console.log(`=======================================================`);
 });

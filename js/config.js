@@ -1,18 +1,47 @@
 /**
  * Supabase 設定
- * - ローカルSupabase（supabase start）起動時は通常 http://127.0.0.1:54321 です。
- * - クラウド版Supabaseを使用する場合は、画面右上の「設定」からURLとAnon Keyを保存できます。
+ * - サーバーAPI (/api/config) 経由で .env（またはNetlify環境変数）から安全に読み込みます。
+ * - ユーザーが画面上で手動設定した値 (localStorage) がある場合はそれを優先します。
  */
 export const CONFIG = {
-  // ローカルSupabase標準デフォルト
-  supabaseUrl: "http://127.0.0.1:54321",
-  supabaseAnonKey: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6ImFub24iLCJleHAiOjE5ODM0NjcxOTl9.dummy"
+  supabaseUrl: "https://zccbxvxzcnzjhzxuxcbg.supabase.co",
+  supabaseAnonKey: ""
 };
+
+let serverConfigLoaded = false;
+let configPromise = null;
+
+export async function fetchServerConfig() {
+  if (serverConfigLoaded) return CONFIG;
+  if (configPromise) return configPromise;
+
+  configPromise = (async () => {
+    try {
+      const res = await fetch('/api/config');
+      if (res.ok) {
+        const data = await res.json();
+        if (data.supabaseUrl) {
+          CONFIG.supabaseUrl = data.supabaseUrl;
+        }
+        if (data.supabaseAnonKey) {
+          CONFIG.supabaseAnonKey = data.supabaseAnonKey;
+        }
+        serverConfigLoaded = true;
+        console.log("✔ .env からSupabase設定を取得しました:", CONFIG.supabaseUrl);
+      }
+    } catch (e) {
+      console.warn("サーバー設定の取得をスキップしました (ローカルデフォルト使用):", e.message);
+    }
+    return CONFIG;
+  })();
+
+  return configPromise;
+}
 
 export const getSupabaseUrl = () => {
   const saved = localStorage.getItem("pc_supabase_url");
-  // 古い無効なダミーURLがキャッシュされている場合はリセット
-  if (saved && saved.includes("zccbxvxzcnzjhzuxxcbg")) {
+  // 古いローカルホストまたは初期ダミーが残っている場合はクリーンアップ
+  if (saved && (saved.includes("127.0.0.1:54321") || saved.includes("zccbxvxzcnzjhzuxxcbg"))) {
     localStorage.removeItem("pc_supabase_url");
     return CONFIG.supabaseUrl;
   }
@@ -21,7 +50,7 @@ export const getSupabaseUrl = () => {
 
 export const getSupabaseKey = () => {
   const saved = localStorage.getItem("pc_supabase_key");
-  if (saved && saved.includes("sb_publishable_LSElUkcVdlh4LJvufZOb0Q")) {
+  if (saved && (saved.includes("dummy") || saved.includes("sb_publishable_LSElUkcVdlh4LJvufZOb0Q"))) {
     localStorage.removeItem("pc_supabase_key");
     return CONFIG.supabaseAnonKey;
   }
