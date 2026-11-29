@@ -169,38 +169,42 @@ export async function fetchRecentPosts() {
   if (!sb) return { receipts: [], flyers: [], error: 'Supabaseクライアント未初期化' };
 
   try {
-    const [receiptsRes, flyersRes] = await Promise.all([
-      sb.from('receipts')
-        .select(`
-          *,
-          shops(shop_name),
-          receipt_details(*)
-        `)
-        .order('created_at', { ascending: false })
-        .limit(10),
-      sb.from('flyers')
-        .select(`
-          *,
-          shops(shop_name),
-          flyer_details(*)
-        `)
-        .order('created_at', { ascending: false })
-        .limit(10)
-    ]);
+    // 1. レシート一覧の取得
+    let receipts = [];
+    const rRes = await sb
+      .from('receipts')
+      .select('*, shops(shop_name), receipt_details(*)')
+      .order('created_at', { ascending: false })
+      .limit(10);
+    if (!rRes.error) {
+      receipts = rRes.data || [];
+    } else {
+      console.warn("Receipts fetch warning:", rRes.error.message);
+    }
 
-    if (receiptsRes.error || flyersRes.error) {
-      const err = receiptsRes.error || flyersRes.error;
-      console.warn("Supabaseデータ取得エラー（Supabase未起動または接続先未設定）:", err.message);
-      return {
-        receipts: [],
-        flyers: [],
-        error: err.message
-      };
+    // 2. チラシ一覧の取得（リレーションエラー時は単体でフォールバック）
+    let flyers = [];
+    let fRes = await sb
+      .from('flyers')
+      .select('*, shops(shop_name), flyer_details(*)')
+      .order('created_at', { ascending: false })
+      .limit(10);
+    
+    if (fRes.error) {
+      // リレーション未設定時のフォールバック取得
+      const fallbackRes = await sb
+        .from('flyers')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(10);
+      flyers = fallbackRes.data || [];
+    } else {
+      flyers = fRes.data || [];
     }
 
     return {
-      receipts: receiptsRes.data || [],
-      flyers: flyersRes.data || [],
+      receipts,
+      flyers,
       error: null
     };
   } catch (err) {
