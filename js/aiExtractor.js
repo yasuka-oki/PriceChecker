@@ -119,7 +119,11 @@ export async function analyzeImageWithAI(file, docType = 'receipt', onRetry = nu
   const mimeType = compressedDataUrl.split(';')[0].split(':')[1] || 'image/jpeg';
 
   // 2. サーバーAPIエンドポイントへリクエスト
-  const endpoint = '/api/analyze';
+  // VS Code Live Server (ポート5500など) から開かれた場合でも localhost:3000 のAPIを呼べるようフォールバック
+  const apiBase = (window.location.port && window.location.port !== '3000' && window.location.port !== '8888')
+    ? 'http://localhost:3000'
+    : '';
+  const endpoint = `${apiBase}/api/analyze`;
   const payload = {
     imageBase64: base64Data,
     mimeType: mimeType,

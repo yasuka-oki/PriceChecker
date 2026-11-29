@@ -17,7 +17,10 @@ export async function fetchServerConfig() {
 
   configPromise = (async () => {
     try {
-      const res = await fetch('/api/config');
+      const apiBase = (window.location.port && window.location.port !== '3000' && window.location.port !== '8888')
+        ? 'http://localhost:3000'
+        : '';
+      const res = await fetch(`${apiBase}/api/config`);
       if (res.ok) {
         const data = await res.json();
         if (data.supabaseUrl) {
